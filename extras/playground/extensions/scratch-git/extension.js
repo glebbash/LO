@@ -16,7 +16,7 @@ function loadGit(context) {
         };
         // isomorphic-git expects a global Buffer, which a worker lacks. It is passed in as a parameter so that other
         // extensions in the same host do not see it.
-        const { Buffer } = new Function(`return ${await text("buffer.js")}`)();
+        const { Buffer } = new Function(`return (${await text("buffer.js")})`)();
         const module = { exports: {} };
         new Function("module", "exports", "Buffer", await text("index.umd.min.js"))(module, module.exports, Buffer);
         return module.exports;
