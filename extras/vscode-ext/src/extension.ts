@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as wasi from "./run-wasi";
 import { FileAnalysis, FileAnalysisCollection } from "./analysis";
+import { activateWasm4 } from "./wasm4";
 import { Wasm, type RootFileSystem, type Stdio } from "@vscode/wasm-wasi/v1";
 
 // TODO: clear inspections on file close
@@ -27,6 +28,8 @@ const COMPILER_DOWNLOAD_URL =
 export async function activate(context: vscode.ExtensionContext) {
     const logChannel = vscode.window.createOutputChannel("LO extension");
     const analysisPerWorkspace = new Map<string, FileAnalysisCollection>();
+
+    activateWasm4(context);
 
     const getDefaultWorkspaceUri = () => {
         return vscode.workspace.workspaceFolders?.[0]?.uri;
@@ -259,6 +262,34 @@ export async function activate(context: vscode.ExtensionContext) {
                 return vscode.window.showErrorMessage("No files opened");
             }
 
+            const RUNTIMES = ["wasm4", "wasi", "generic"] as const;
+            type Runtime = (typeof RUNTIMES)[number];
+
+            const source = currentFile.getText();
+            const explicitRuntime = source.match(
+                /^\/\/\/\s*runtime:[ \t]*(.*?)[ \t]*$/m,
+            )?.[1];
+            if (
+                explicitRuntime !== undefined &&
+                !RUNTIMES.includes(explicitRuntime as Runtime)
+            ) {
+                return vscode.window.showErrorMessage(
+                    `Unknown runtime '${explicitRuntime}', expected one of: ${RUNTIMES.join(", ")}`,
+                );
+            }
+
+            let runtime = explicitRuntime as Runtime | undefined;
+
+            if (!explicitRuntime && source.includes("wasm4")) {
+                runtime = "wasm4";
+            }
+
+            if (runtime === "wasm4") {
+                return vscode.commands.executeCommand("lo.wasm4.run");
+            }
+
+            const runtimeLabel = () => `runtime: ${runtime ?? "generic"}`;
+
             const workspaceUri = getWorkspaceFolderUri(currentFile.uri);
             if (!workspaceUri) {
                 return vscode.window.showErrorMessage(
@@ -294,6 +325,7 @@ export async function activate(context: vscode.ExtensionContext) {
                     analysis,
                     new TextDecoder().decode(compilerResult.stderr),
                     compilerResult.exitCode,
+                    runtimeLabel(),
                 );
             }
 
@@ -303,48 +335,85 @@ export async function activate(context: vscode.ExtensionContext) {
                     compilerResult.stdout as never,
                 );
             } catch (err) {
-                return vscode.window.showErrorMessage("Program loading error", {
-                    modal: true,
-                    detail: "" + err,
-                });
+                return vscode.window.showErrorMessage(
+                    `Program loading error (${runtimeLabel()})`,
+                    { modal: true, detail: "" + err },
+                );
             }
 
-            const runIntMain = initAsIntMain(programModule);
-            if (runIntMain) {
-                const run = await runIntMain();
-                if ("error" in run) {
-                    return vscode.window.showErrorMessage("Program errored", {
-                        modal: true,
-                        detail: run.error,
-                    });
+            const exportedFnNames = WebAssembly.Module.exports(programModule)
+                .filter((e) => e.kind === "function")
+                .map((e) => e.name);
+
+            if (
+                explicitRuntime === undefined &&
+                exportedFnNames.includes("_start")
+            ) {
+                runtime = "wasi";
+            }
+
+            if (runtime === "wasi") {
+                const result = await wasi.runWasiProgram({
+                    processName: currentFile.uri.fsPath,
+                    cwdUri: workspaceUri,
+                    args: [],
+                    module: programModule,
+                });
+                if (result.exitCode !== 0) {
+                    return vscode.window.showErrorMessage(
+                        `Program errored (exit code: ${result.exitCode}, ${runtimeLabel()})`,
+                        {
+                            modal: true,
+                            detail: new TextDecoder().decode(result.stderr),
+                        },
+                    );
                 }
 
-                return vscode.window.showInformationMessage("Program result", {
+                return vscode.window.showInformationMessage("Program output", {
                     modal: true,
-                    detail: `main() returned ${run.result}`,
+                    detail: new TextDecoder().decode(result.stdout),
                 });
             }
 
-            const programResult = await wasi.runWasiProgram({
-                processName: currentFile.uri.fsPath,
-                cwdUri: workspaceUri,
-                args: [],
-                module: programModule,
-            });
-            if (programResult.exitCode !== 0) {
+            const firstExportedFnName = exportedFnNames[0];
+            if (firstExportedFnName === undefined) {
                 return vscode.window.showErrorMessage(
-                    `Program errored (exit code: ${programResult.exitCode})`,
+                    `Program errored (${runtimeLabel()})`,
                     {
                         modal: true,
-                        detail: new TextDecoder().decode(programResult.stderr),
+                        detail: "No functions exported",
                     },
                 );
             }
 
-            return vscode.window.showInformationMessage("Program output", {
-                modal: true,
-                detail: new TextDecoder().decode(programResult.stdout),
-            });
+            if (WebAssembly.Module.imports(programModule).length > 0) {
+                return vscode.window.showErrorMessage(
+                    `Program errored (${runtimeLabel()})`,
+                    {
+                        modal: true,
+                        detail: "Imports are not supported in generic runtime",
+                    },
+                );
+            }
+
+            try {
+                const instance = await WebAssembly.instantiate(programModule);
+                const firstExportedFn = instance.exports[
+                    firstExportedFnName
+                ] as () => unknown;
+
+                const result = firstExportedFn();
+
+                return vscode.window.showInformationMessage("Program result", {
+                    modal: true,
+                    detail: `${firstExportedFnName}() returned ${result}`,
+                });
+            } catch (err) {
+                return vscode.window.showErrorMessage(
+                    `Program errored (${runtimeLabel()})`,
+                    { modal: true, detail: String(err) },
+                );
+            }
         }),
     );
 
@@ -631,36 +700,6 @@ async function formatFile(
     ];
 }
 
-/**
- * For simpler, non WASI, programs with exported `main` function,
- *   that function is called and the result is printed, imports not supported.
- */
-function initAsIntMain(module: WebAssembly.Module) {
-    const exports = WebAssembly.Module.exports(module);
-
-    const isIntMain =
-        !exports.some((e) => e.name === "_start" && e.kind === "function") &&
-        exports.some((e) => e.name === "main" && e.kind === "function");
-
-    if (!isIntMain) {
-        return null;
-    }
-
-    return async (): Promise<{ result: unknown } | { error: string }> => {
-        if (WebAssembly.Module.imports(module).length > 0) {
-            return { error: `int main programs don't support imports` };
-        }
-
-        try {
-            const instance = await WebAssembly.instantiate(module);
-            const main = instance.exports.main as () => unknown;
-            return { result: main() };
-        } catch (err) {
-            return { error: String(err) };
-        }
-    };
-}
-
 async function loadCompilerCtx(workspaceUri: vscode.Uri) {
     const config = vscode.workspace.getConfiguration(ID);
     const compilerPath = config.get<string>("compilerPath")!;
@@ -688,11 +727,12 @@ async function showCompilerError(
     analysis: FileAnalysisCollection,
     errorMessage: string,
     exitCode: number,
+    runtimeLabel?: string,
 ) {
     const match = errorMessage.match(/^(?:ERROR: )?(.+):(\d+):(\d+) - (.+)\n$/);
     if (match === null) {
         return vscode.window.showErrorMessage(
-            `Compiler errored (exit code: ${exitCode})`,
+            `Compiler errored (exit code: ${exitCode}${runtimeLabel ? `, ${runtimeLabel}` : ""})`,
             { modal: true, detail: errorMessage },
         );
     }

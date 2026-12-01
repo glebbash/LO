@@ -11,7 +11,10 @@ const CFG = JSON.parse(
 ).config;
 const CACHE = path.join(ROOT, ".cache");
 const DIST = path.join(ROOT, "dist");
-const WORKBENCH_JS = path.join(DIST, "vscode/out/vs/workbench/workbench.web.main.internal.js");
+const WORKBENCH_JS = path.join(
+    DIST,
+    "vscode/out/vs/workbench/workbench.web.main.internal.js",
+);
 
 await main(process.argv.slice(2));
 
@@ -57,7 +60,10 @@ function dropBuiltinExtension(name) {
 
     const src = fs.readFileSync(WORKBENCH_JS, "utf8");
     const start = src.indexOf(`{extensionPath:${JSON.stringify(name)},`);
-    if (start < 0) throw new Error(`built-in extension ${name} not found in the workbench bundle`);
+    if (start < 0)
+        throw new Error(
+            `built-in extension ${name} not found in the workbench bundle`,
+        );
 
     // find the end of the object literal, skipping over string literals
     let depth = 0;
@@ -76,7 +82,8 @@ function dropBuiltinExtension(name) {
     if (end < 0) throw new Error(`end of the ${name} entry not found`);
 
     // drop the separating comma as well
-    const [from, to] = src[start - 1] === "," ? [start - 1, end] : [start, end + 1];
+    const [from, to] =
+        src[start - 1] === "," ? [start - 1, end] : [start, end + 1];
     fs.writeFileSync(WORKBENCH_JS, src.slice(0, from) + src.slice(to));
 }
 
@@ -87,11 +94,17 @@ function dropBuiltinExtension(name) {
 function patchExtensionIcons() {
     const src = fs.readFileSync(WORKBENCH_JS, "utf8");
     let count = 0;
-    const patched = src.replace(/(\w+\("img\.icon",\{alt:"")\}\)/g, (_, head) => {
-        count++;
-        return `${head},crossorigin:"anonymous"})`;
-    });
-    if (count === 0) throw new Error("extension icon widget not found in the workbench bundle");
+    const patched = src.replace(
+        /(\w+\("img\.icon",\{alt:"")\}\)/g,
+        (_, head) => {
+            count++;
+            return `${head},crossorigin:"anonymous"})`;
+        },
+    );
+    if (count === 0)
+        throw new Error(
+            "extension icon widget not found in the workbench bundle",
+        );
     fs.writeFileSync(WORKBENCH_JS, patched);
 }
 
@@ -136,9 +149,15 @@ async function build() {
             : undefined;
         fs.rmSync(dir, { recursive: true, force: true });
         if (entry) {
-            const file = path.join(dir, entry.endsWith(".js") ? entry : `${entry}.js`);
+            const file = path.join(
+                dir,
+                entry.endsWith(".js") ? entry : `${entry}.js`,
+            );
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file, "exports.activate = function () {};\nexports.deactivate = function () {};\n");
+            fs.writeFileSync(
+                file,
+                "exports.activate = function () {};\nexports.deactivate = function () {};\n",
+            );
         }
     }
     dropBuiltinExtension("mermaid-markdown-features");
@@ -149,8 +168,21 @@ async function build() {
         force: true,
     });
 
-    /** Downloads the latest `publisher.name` vsix from Open VSX, unpacks it and returns the `extension/` folder. */
+    const LOCAL_VSIX = {
+        "glebbash.lo": path.join(REPO_ROOT, "extras/vscode-ext/lo.vsix"),
+    };
+
+    /** Unpacks the vsix of `publisher.name` (the latest one from Open VSX unless it is local) and returns the `extension/` folder. */
     async function fetchExtension(id) {
+        const vsix = LOCAL_VSIX[id] ?? (await downloadVsix(id));
+        const tmp = path.join(CACHE, "unzip", id);
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.mkdirSync(tmp, { recursive: true });
+        sh("unzip", ["-q", vsix, "extension/*", "-d", tmp]);
+        return path.join(tmp, "extension");
+    }
+
+    async function downloadVsix(id) {
         const [publisher, name] = id.split(".");
         const meta = await (
             await get(`https://open-vsx.org/api/${publisher}/${name}/latest`)
@@ -160,11 +192,7 @@ async function build() {
             console.log("downloading", id, meta.version);
             await download(meta.files.download, vsix);
         }
-        const tmp = path.join(CACHE, "unzip", id);
-        fs.rmSync(tmp, { recursive: true, force: true });
-        fs.mkdirSync(tmp, { recursive: true });
-        sh("unzip", ["-q", vsix, "extension/*", "-d", tmp]);
-        return path.join(tmp, "extension");
+        return vsix;
     }
 
     const extDirs = [];
@@ -303,71 +331,27 @@ async function build() {
         }
         fs.writeFileSync(
             path.join(target, "buffer.js"),
-            `(function () {
-const defs = {
-${modules.join(",\n")}
-};
-const cache = {};
-function load(name) {
-    if (!cache[name]) {
-        const module = (cache[name] = { exports: {} });
-        defs[name](module, module.exports, load);
-    }
-    return cache[name].exports;
-}
-return load("buffer");
-})()
-`,
+            `
+            (function () {
+                const defs = {
+                ${modules.join(",\n")}
+                };
+                const cache = {};
+                function load(name) {
+                    if (!cache[name]) {
+                        const module = (cache[name] = { exports: {} });
+                        defs[name](module, module.exports, load);
+                    }
+                    return cache[name].exports;
+                }
+                return load("buffer");
+            })()
+            `,
         );
         fs.writeFileSync(
             path.join(target, "LICENSE-buffer.txt"),
             licenses.join("\n---\n\n"),
         );
-    }
-
-    // WASM-4 runtime for the wasm4 extension: the developer build for the editor tab, the slim one for exported pages.
-    {
-        const tgz = path.join(CACHE, `wasm4-${CFG.wasm4}.tgz`);
-        if (!fs.existsSync(tgz))
-            await download(
-                `https://registry.npmjs.org/wasm4/-/wasm4-${CFG.wasm4}.tgz`,
-                tgz,
-            );
-        const dir = path.join(CACHE, `wasm4-${CFG.wasm4}`);
-        fs.rmSync(dir, { recursive: true, force: true });
-        fs.mkdirSync(dir, { recursive: true });
-        sh("tar", [
-            "xzf",
-            tgz,
-            "-C",
-            dir,
-            "--strip-components=1",
-            "package/LICENSE.txt",
-            "package/assets/runtime/developer-build/wasm4.js",
-            "package/assets/runtime/developer-build/wasm4.css",
-            "package/assets/runtime/slim/wasm4.js",
-            "package/assets/runtime/slim/wasm4.css",
-        ]);
-        const target = path.join(DIST, "extensions/wasm4/vendor/wasm4");
-        for (const [from, to] of [
-            ["LICENSE.txt", "LICENSE.txt"],
-            ["assets/runtime/developer-build/wasm4.js", "dev/wasm4.js"],
-            ["assets/runtime/developer-build/wasm4.css", "dev/wasm4.css"],
-            ["assets/runtime/slim/wasm4.js", "slim/wasm4.js"],
-            ["assets/runtime/slim/wasm4.css", "slim/wasm4.css"],
-        ]) {
-            fs.mkdirSync(path.dirname(path.join(target, to)), { recursive: true });
-            fs.copyFileSync(path.join(dir, from), path.join(target, to));
-        }
-        // The runtime also listens for keys on `top`. That throws and is ignored for a cross-origin webview, but ours is
-        // same-origin, so the game would get (and swallow) every key typed in the editor.
-        const devRuntime = path.join(target, "dev/wasm4.js");
-        const keyListenersOnTop = "top&&top!=window";
-        const devSource = fs.readFileSync(devRuntime, "utf8");
-        if (!devSource.includes(keyListenersOnTop))
-            throw new Error("wasm4 runtime: key listeners on `top` not found, update the patch in scripts.js");
-        fs.writeFileSync(devRuntime, devSource.replace(keyListenersOnTop, "false"));
-        fs.writeFileSync(path.join(target, "version.txt"), `${CFG.wasm4}\n`);
     }
 
     // VS Code requests package.nls.json of every extension, avoid the 404s.

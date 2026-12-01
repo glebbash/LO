@@ -156,7 +156,7 @@ function template(version) {
                     <li>Edit the code and save (${kbd(MOD, "S")}): the game reloads with your change. Hot swap
                         ${icon("beaker", "Hot swap")} keeps its state, ${icon("debug-rerun", "Restart")} restarts it.</li>
                 </ol>
-                <p class="muted">More smaller game starters are in <code>test/demos/wasm4/src/</code>. <code>WASM-4: Export HTML</code> saves a game
+                <p class="muted">More smaller game starters are in <code>test/demos/wasm4/src/</code>. <code>LO: Build as WASM4 HTML</code> saves a game
                 as a single page you can share.</p>
             </section>
 

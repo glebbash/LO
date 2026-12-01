@@ -63,7 +63,7 @@ Here are some of them with syntax highlighting from the [LO VS Code extension](#
 
 - Install the [LO VS Code extension](#vscode-extension)
 - To get the compiler: Open empty folder, execute Command Palette: `LO: Download compiler (lo.wasm)` (downloads the latest `lo.wasm` from GitHub into the folder, asks before overwriting an existing one)
-- To run currently open file: execute Command Palette: `LO: Run current file`, or press ▶️ button in the top toolbar
+- To run currently open file: execute Command Palette: `LO: Run current file`, or press ▶️ button in the top toolbar. Works for WASI programs, raw `fn main(): u32` programs and WASM-4 games (which open in a tab next to the source).
 - Compiling files:
     - Open Web Shell: execute Command Palette: `Terminal: Create New Web Shell`
     - Run: `run lo.wasm compile <input>.lo > <output>.wasm`

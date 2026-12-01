@@ -5,7 +5,7 @@
     "author": "glebbash",
     "publisher": "glebbash",
     "license": "MIT",
-    "version": "0.0.134",
+    "version": "0.0.139",
     "engines": {
         "vscode": "^1.88.0"
     },
@@ -17,7 +17,9 @@
         "Programming Languages"
     ],
     "icon": "assets/icons/lo_128px.png",
-    "activationEvents": [],
+    "activationEvents": [
+        "onWebviewPanel:wasm4"
+    ],
     "main": "./dist/extension.js",
     "browser": "./dist/extension.js",
     "scripts": {
@@ -73,6 +75,51 @@
                 "title": "Run current file",
                 "category": "LO",
                 "icon": "$(debug-start)"
+            },
+            {
+                "command": "lo.wasm4.buildHtml",
+                "title": "Build as WASM4 HTML",
+                "category": "LO"
+            },
+            {
+                "command": "lo.wasm4.reload",
+                "title": "(WASM4) Rebuild and restart the game",
+                "category": "LO",
+                "icon": "$(debug-rerun)"
+            },
+            {
+                "command": "lo.wasm4.toggleReloadOnSave",
+                "title": "(WASM4) Toggle reload on save",
+                "category": "LO"
+            },
+            {
+                "command": "lo.wasm4.reloadOnSaveIsOn",
+                "title": "Reload on save is on",
+                "category": "LO",
+                "icon": "$(sync)"
+            },
+            {
+                "command": "lo.wasm4.reloadOnSaveIsOff",
+                "title": "Reload on save is off",
+                "category": "LO",
+                "icon": "$(sync-ignored)"
+            },
+            {
+                "command": "lo.wasm4.toggleHotSwap",
+                "title": "(WASM4) Toggle hot swap",
+                "category": "LO"
+            },
+            {
+                "command": "lo.wasm4.hotSwapIsOn",
+                "title": "Hot swap is on",
+                "category": "LO",
+                "icon": "$(beaker)"
+            },
+            {
+                "command": "lo.wasm4.hotSwapIsOff",
+                "title": "Hot swap is off",
+                "category": "LO",
+                "icon": "$(beaker-stop)"
             }
         ],
         "menus": {
@@ -81,24 +128,84 @@
                     "command": "lo.runFile",
                     "when": "editorLangId == lo",
                     "group": "navigation"
+                },
+                {
+                    "command": "lo.wasm4.reload",
+                    "when": "activeWebviewPanelId == 'wasm4'",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "lo.wasm4.reloadOnSaveIsOn",
+                    "when": "activeWebviewPanelId == 'wasm4' && config.lo.wasm4.rebuildOnSave",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "lo.wasm4.reloadOnSaveIsOff",
+                    "when": "activeWebviewPanelId == 'wasm4' && !config.lo.wasm4.rebuildOnSave",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "lo.wasm4.hotSwapIsOn",
+                    "when": "activeWebviewPanelId == 'wasm4' && config.lo.wasm4.hotSwap",
+                    "group": "navigation@3"
+                },
+                {
+                    "command": "lo.wasm4.hotSwapIsOff",
+                    "when": "activeWebviewPanelId == 'wasm4' && !config.lo.wasm4.hotSwap",
+                    "group": "navigation@3"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "lo.wasm4.reloadOnSaveIsOn",
+                    "when": "false"
+                },
+                {
+                    "command": "lo.wasm4.reloadOnSaveIsOff",
+                    "when": "false"
+                },
+                {
+                    "command": "lo.wasm4.hotSwapIsOn",
+                    "when": "false"
+                },
+                {
+                    "command": "lo.wasm4.hotSwapIsOff",
+                    "when": "false"
                 }
             ]
         },
-        "configuration": {
-            "title": "LO",
-            "properties": {
-                "lo.compilerPath": {
-                    "type": "string",
-                    "default": "lo.wasm",
-                    "description": "Path to the compiler, relative to workspace folder"
-                },
-                "lo.enableFormatting": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Registers formatting provider for LO files (this field change requires extension restart)"
+        "configuration": [
+            {
+                "title": "LO",
+                "properties": {
+                    "lo.compilerPath": {
+                        "type": "string",
+                        "default": "lo.wasm",
+                        "description": "Path to the compiler, relative to workspace folder"
+                    },
+                    "lo.enableFormatting": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Registers formatting provider for LO files (this field change requires extension restart)"
+                    }
+                }
+            },
+            {
+                "title": "WASM-4",
+                "properties": {
+                    "lo.wasm4.rebuildOnSave": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Rebuild and reload the running game when a .lo file is saved."
+                    },
+                    "lo.wasm4.hotSwap": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Keep the memory of the game when it is reloaded (hot swap). Off restarts the game."
+                    }
                 }
             }
-        },
+        ],
         "webShellMountPoints": [
             {
                 "mountPoint": "/usr/bin/clear",
